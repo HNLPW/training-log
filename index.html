@@ -201,7 +201,9 @@ const isTest=c=>num(S.test)===c;
 const TT={t:'tt',n:1,rest:''};
 const specFor=(c,D)=>D.t==='long'&&isTest(c)?TT:runSpec(c);
 const fmtW=n=>`${+(+n).toFixed(1)} ${S.unit}`;
-const doneCount=()=>Object.values(LOG).filter(l=>l&&l.st&&l.c<=S.cycles).length;
+const doneCount=()=>Object.values(LOG).filter(l=>l&&l.st&&!l.x&&l.c<=S.cycles).length;
+const curK=()=>cur.x||K(cur.c,cur.d);
+const curLog=mk=>cur.x?LOG[cur.x]:getLog(cur.c,cur.d,mk);
 function nextUp(){for(let c=1;c<=S.cycles;c++)for(let d=1;d<=8;d++){const l=LOG[K(c,d)];if(!l||!l.st)return{c,d}}return{c:S.cycles,d:8}}
 function setPath(o,p,v){const k=p.split('.');for(let i=0;i<k.length-1;i++){if(o[k[i]]==null||typeof o[k[i]]!=='object')o[k[i]]=/^\d+$/.test(k[i+1])?[]:{};o=o[k[i]]}o[k[k.length-1]]=v}
 const getPath=(o,p)=>p.split('.').reduce((a,k)=>a==null?undefined:a[k],o);
@@ -253,7 +255,7 @@ async function initStore(){
   for(const k in LOG)if(!ids.has(k)&&LOG[k]&&LOG[k].t)dirty[k]=1;
   if(S.t&&!ids.has('settings'))dirty.settings=1;
   loaded=true;saveLocal();setSync('ok');for(const k in dirty)if(dirty[k])flush(k);
-  const a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName)){if(!LOG[K(cur.c,cur.d)]||view!=='today')cur=nextUp();render()}
+  const a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName)){if(!LOG[curK()]||view!=='today')cur=nextUp();render()}
  }catch(e){clearTimeout(to);setSync('err')}}
 
 /* ui helpers */
@@ -271,12 +273,13 @@ const runLabel=sp=>sp.t==='tt'?'3K time trial':sp.t==='4x4'?`${sp.n} × 4 min${s
 
 /* session view */
 function renderSession(){
+ if(cur&&cur.x){if(LOG[cur.x])return renderExtra();cur=nextUp()}
  if(!cur||cur.c>S.cycles)cur=nextUp();
  const {c,d}=cur,D=dayOf(d),lg=LOG[K(c,d)]||{},nu=nextUp(),done=doneCount(),tot=S.cycles*8,isNext=nu.c===c&&nu.d===d;
  const st=lg.st==='done'?'Done '+fmtDate(lg.date):lg.st==='skip'?'Skipped':isNext?'Up next':'';
  $('#band').innerHTML=`<div class=crumb><button class=nav data-act=prev aria-label="Previous session">‹</button><div><p class=eye>Cycle ${c} of ${S.cycles} · Day ${d}${st?' · '+st:''}</p><h1>${D.t==='long'&&isTest(c)&&!lg.cat?'3K retest':esc(D.n)}</h1><p class=obj>${D.t==='long'&&isTest(c)&&!lg.cat?'Replaces the long run this cycle':esc(D.o||'')}</p></div><button class=nav data-act=next aria-label="Next session">›</button></div><div class=prog><i style="width:${tot?done/tot*100:0}%"></i></div><div class=meta><span>${done} of ${tot} sessions logged</span>${isNext?'':'<button class=link data-act=gonext>Jump to next up</button>'}</div>`;
  let b='';
- if(D.t==='gym')b=gymBody(D,c,d,lg);else if(D.t==='ruck')b=ruckBody(D,lg)+condFoot(lg);else if(D.t==='run'||D.t==='long')b=condBody(c,D,lg);else b='<p class=lead>Rest and recover. Sleep, eat, walk, mobility.</p>';
+ if(D.t==='gym')b=(lg.st?'':'<div class=btns><button class=mini data-act=easy>Smoked or just traveled? Easy day first</button></div>')+gymBody(D,c,d,lg);else if(D.t==='ruck')b=ruckBody(D,lg)+condFoot(lg);else if(D.t==='run'||D.t==='long')b=condBody(c,D,lg);else b='<p class=lead>Rest and recover. Sleep, eat, walk, mobility.</p>';
  b+=`<label class="field notes">Session notes<textarea data-s="notes" rows="3" placeholder="How it felt, sleep, anything off">${esc(lg.notes||'')}</textarea></label>`;
  b+=lg.st?`<p class=done-line>${lg.st==='done'?'Logged '+esc(fmtDate(lg.date)):'Skipped'}</p><div class=btns><button data-act=undo>${lg.st==='done'?'Mark not done':'Unskip'}</button></div>`:`<div class=btns><button class=primary data-act=finish>${D.t==='rest'?'Rest day done':'Finish session'}</button><button data-act=skip>Skip</button></div>`;
  const due=backupDue();if(due)b=`<div class=bk><p><b>Cycle ${due} is done.</b> Back it up to OneDrive so a lost phone only costs you the cycle you're in.</p><button class=primary data-act=bk data-c=${due}>Back up cycle ${due}</button></div>`+b;
@@ -315,7 +318,7 @@ function runBody(c,lg,sp0){const sp=sp0||runSpec(c),R=RT[sp.t]||RT['4x4'],run=lg
  <div class=sets><div class="row h" style="--n:2"><span>#</span><span>${isD?'Distance (mi)':'Time (m:ss)'}</span><span>Pace</span><span></span></div>${Array.from({length:n},(_,i)=>`<div class=row style="--n:2"><span class=ix>${i+1}</span>${inp(lg,'run.v.'+i,isD?'0.55':'m:ss',`Rep ${i+1}`,isD?'decimal':'text')}<output id=pc${i} class=pc></output><span></span></div>`).join('')}</div>
  ${sp.t==='tt'?'':`<div class=btns><button class=mini data-act=addrep data-n=${n}>+ Rep</button></div>`}<p class=sum id=runsum></p>`}
 function longBody(D,lg){const md=(lg.long&&lg.long.mod)||'Run';return`<p class=lead>${esc(D.note||'45–75 min easy, zone 1–2. A pace where you can talk.')}</p><div class=fields><label class=field>Type<select data-s="long.mod">${['Run','Row','Bike','Airdyne','Ruck / walk','Other'].map(x=>`<option ${md===x?'selected':''}>${x}</option>`).join('')}</select></label>${fld('Time',inp(lg,'long.time','1:00:00','Time','text'))}${fld('Distance (mi)',inp(lg,'long.dist','','Distance'))}${fld('Avg HR',inp(lg,'long.hr','','Average heart rate','numeric'))}<div class=field>Pace<output id=lpace></output></div></div>`}
-function updComputed(){if(view!=='today'||!cur)return;const {c,d}=cur,D=dayOf(d),lg=LOG[K(c,d)]||{};
+function updComputed(){if(view!=='today'||!cur)return;const c=cur.x?((LOG[cur.x]||{}).c||1):cur.c,d=cur.d,D=cur.x?XD:dayOf(d),lg=(cur.x?LOG[cur.x]:LOG[K(c,d)])||{};
  const cat=(D.t==='run'||D.t==='long')?catOf(c,D,lg):'';if(cat==='mixed')mixTotals(lg);
  if(cat==='run'||cat==='test'){const sp=cat==='test'?TT:runSpec(c),v=(lg.run&&lg.run.v)||[];let ts=0,tm=0;document.querySelectorAll('.pc').forEach(o=>{const i=+o.id.slice(2),x=v[i];let p='';if(sp.t==='4x4'){const mi=num(x);if(mi){p=pace(240,mi);ts+=240;tm+=mi}}else{const sec=parseT(x);if(sec){p=pace(sec,MI[sp.t]);ts+=sec;tm+=MI[sp.t]}}o.textContent=p});const s=$('#runsum');if(s)s.textContent=tm?`Average ${pace(ts,tm)} over ${+tm.toFixed(2)} mi of work`:''}
  const el=$('#lpace');if(el){const o=lg[D.t==='ruck'?'ruck':'long']||{};el.textContent=pace(parseT(o.time),num(o.dist))||'—'}}
@@ -329,7 +332,8 @@ function renderPlan(){const nu=nextUp(),tot=S.cycles*8;
  g+='</div>';
  const key=`<ol class=key>${S.days.map(D=>`<li><b>${D.d}</b> ${esc(D.n)}</li>`).join('')}</ol>`;
  const rows=Array.from({length:S.cycles},(_,i)=>`<tr><td>C${i+1}</td><td>${esc(runLabel(runSpec(i+1)))}${isTest(i+1)?' · 3K retest on day 7':''}</td><td>${day3Lift(i+1)==='pull'?'Pull-ups':'OHP'}</td></tr>`).join('');
- $('#view').innerHTML=`<div class=wrap>${g}${key}<h2 class=sub>By cycle</h2><table><thead><tr><th>Cycle</th><th>Day 4 intervals</th><th>Day 3 lift</th></tr></thead><tbody>${rows}</tbody></table></div>`}
+ const xs=Object.entries(LOG).filter(([k,l])=>l&&l.x).sort((a,b)=>a[0]<b[0]?1:-1);const xl=xs.length?`<h2 class=sub>Easy days</h2><ul class=hist>${xs.slice(0,10).map(([k,l])=>`<li><span>${l.date?esc(fmtDate(l.date)):'In progress'} · cycle ${l.c}</span><span>${esc({steady:'Steady',mixed:(l.mixT&&l.mixT.name)||'Short metcon',walk:'Walk + mobility'}[l.cat]||'')}</span><button class=mini data-act=openx data-v="${esc(k)}">Open</button></li>`).join('')}</ul>`:'';
+ $('#view').innerHTML=`<div class=wrap>${g}${key}${xl}<h2 class=sub>By cycle</h2><table><thead><tr><th>Cycle</th><th>Day 4 intervals</th><th>Day 3 lift</th></tr></thead><tbody>${rows}</tbody></table></div>`}
 
 /* lifts view */
 const TRACK=[{k:'floor',n:'Floor press',ids:['d3b1']},{k:'ohp',n:'Overhead press',ids:['d3b1~a']},{k:'snatch',n:'DB snatch',ids:['d6a'],per:'per hand'}];
@@ -363,7 +367,7 @@ function renderSetup(){$('#band').innerHTML=`<h1>Setup</h1><p class=obj>Starting
  <section class=sec><h2>General</h2>${gen}</section>
  <section class=sec><h2>Day 4 intervals by cycle</h2><p class=note>Type, reps, rest.</p>${runs}</section>
  <section class=sec><h2>Program</h2><p class=note>Edit any day. Changes apply to every cycle and keep your logged history.</p>${prog}<div class=btns><button class=mini data-act=resetT>Reset program to original</button></div></section>
- <section class=sec><h2>Backup</h2><p class=note>Your log lives on this phone and works with no signal. When you finish a cycle the app asks you to back it up: pick OneDrive in the share sheet. Last backup: <b>${S.bkAt?esc(fmtDate(S.bkAt)):'never'}</b>. The CSV opens in Excel.</p><p class=note>App version v11. <button class="mini" data-act=upd>Check for update</button></p><div class=btns><button data-act=exp>Export backup (.json)</button><button data-act=csv>Export sets (.csv)</button><button data-act=copy>Copy backup</button></div><label class="field wide">Restore from a backup file (OneDrive, Files, or an export from the Claude version)<input type=file id=imp accept="application/json,.json"></label></section></div>`}
+ <section class=sec><h2>Backup</h2><p class=note>Your log lives on this phone and works with no signal. When you finish a cycle the app asks you to back it up: pick OneDrive in the share sheet. Last backup: <b>${S.bkAt?esc(fmtDate(S.bkAt)):'never'}</b>. The CSV opens in Excel.</p><p class=note>App version v12. <button class="mini" data-act=upd>Check for update</button></p><div class=btns><button data-act=exp>Export backup (.json)</button><button data-act=csv>Export sets (.csv)</button><button data-act=copy>Copy backup</button></div><label class="field wide">Restore from a backup file (OneDrive, Files, or an export from the Claude version)<input type=file id=imp accept="application/json,.json"></label></section></div>`}
 function itemsEd(D,di){return(D.items||[]).map((it,ii)=>{const k=`days.${di}.items.${ii}`;return`<div class=ed><div class=edh><b>${esc(it.b||'')} ${esc(it.n||'New exercise')}</b><span><button class=mini data-act=mv data-di=${di} data-ii=${ii} data-v=-1 aria-label="Move up">↑</button><button class=mini data-act=mv data-di=${di} data-ii=${ii} data-v=1 aria-label="Move down">↓</button><button class=mini data-act=del data-di=${di} data-ii=${ii} aria-label="Remove exercise">✕</button></span></div><div class=fields>${sfld('Block',k+'.b',it.b)}${sfld('Exercise',k+'.n',it.n)}${ssel('Kind',k+'.k',it.k||'',[['','Sets × reps'],['time','Time']])}${it.k==='time'?sfld('Target',k+'.r',it.r):sfld('Sets',k+'.s',it.s,'numeric')+sfld('Reps',k+'.r',it.r)}${ssel('Progression',k+'.prog',it.prog||'',[['','None'],['squat','Back squat wave'],['trap','Trap bar wave'],['day3','Pull-up / OHP rotation'],['pull','Pull-up wave'],['ohp','OHP wave']])}${[0,1].map(j=>{const x=(it.subs||[])[j]||{};return sfld(`Swap option ${j+1}`,`${k}.subs.${j}.n`,x.n)+(it.k==='time'?'':sfld('Sets',`${k}.subs.${j}.s`,x.s,'numeric')+sfld('Reps',`${k}.subs.${j}.r`,x.r))}).join('')}${it.k==='time'?'':sfld('Even-cycle swap',k+'.alt.n',it.alt&&it.alt.n)+sfld('Swap sets',k+'.alt.s',it.alt&&it.alt.s,'numeric')+sfld('Swap reps',k+'.alt.r',it.alt&&it.alt.r)}${sfld('Note',k+'.note',it.note)}</div></div>`}).join('')+`<div class=btns><button class=mini data-act=addex data-di=${di}>+ Add exercise</button></div>`}
 function stagesEd(D,di){return(D.stages||[]).map((s,i)=>`<div class=fields>${sfld(`Stage ${i+1} incline %`,`days.${di}.stages.${i}.0`,s[0],'decimal')}${sfld('Speed mph',`days.${di}.stages.${i}.1`,s[1],'decimal')}</div>`).join('')+`<div class=btns><button class=mini data-act=addst data-di=${di}>+ Stage</button>${(D.stages||[]).length?`<button class=mini data-act=rmst data-di=${di}>− Stage</button>`:''}</div>`}
 
@@ -422,6 +426,16 @@ function blkLine(B){const w=B.work||'';if(B.type==='fortime')return(B.rounds&&B.
 const mixCols=B=>(B.mov||[]).map((m,mi)=>m.k!=='rest'&&m.log&&m.log!=='none'?mi:-1).filter(x=>x>=0);
 const needT=B=>(B.type==='fortime'||B.type==='clock')&&!(B.mov||[]).some(m=>m.log==='time');
 const machines=g=>String((S.equip||{})[g||S.gym]||'').split(',').map(x=>x.trim()).filter(Boolean);
+const XD={t:'long',n:'Easy day',x:1};
+function renderExtra(){const lg=LOG[cur.x],cat=lg.cat||'steady',g=lg.gym||S.gym,nu=nextUp(),N=dayOf(nu.d);
+ $('#band').innerHTML=`<div class=crumb><button class=nav data-act=prev aria-label="Back to plan">‹</button><div><p class=eye>Extra session · doesn't use a cycle day${lg.st==='done'?' · Done '+esc(fmtDate(lg.date)):''}</p><h1>Easy day</h1><p class=obj>Up next after this: cycle ${nu.c}, day ${nu.d} · ${esc(N.n)}</p></div><span></span></div>`;
+ let b=`<div class=btns><div class="seg wrap" role=group aria-label="Easy day type">${[['steady','Steady'],['mixed','Short metcon'],['walk','Walk + mobility']].map(([v,l])=>`<button data-act=cat data-v=${v} class="${cat===v?'on':''}">${l}</button>`).join('')}</div><div class=seg role=group aria-label=Gym>${['LA','NC'].map(x=>`<button data-act=gym data-v=${x} class="${g===x?'on':''}">${x}</button>`).join('')}</div></div>`;
+ if(cat==='mixed')b+='<p class=note>Pick something 20 minutes or under and keep it around RPE 6–7. The goal is to sweat and loosen up, not to empty the tank.</p>'+mixedBody(lg);
+ else if(cat==='walk')b+=`<p class=lead>20–30 min easy walk, then 10 min for hips and back: couch stretch, 90/90 hips, cat-cow, dead bugs, bird dogs.</p><div class=fields>${fld('Minutes',inp(lg,'long.time','30','Minutes','text'))}</div>`;
+ else b+=longBody({note:'20–40 min in zone 1–2. Easy pace. You are here to loosen up after the flight.'},lg);
+ b+=condFoot(lg)+`<label class="field notes">Notes<textarea data-s="notes" rows=3 placeholder="Sleep, travel, how you felt">${esc(lg.notes||'')}</textarea></label>`;
+ b+=lg.st?`<div class=btns><button data-act=undo>Mark not done</button><button class=mini data-act=xdel>Delete</button></div>`:`<div class=btns><button class=primary data-act=finish>Finish easy day</button><button class=mini data-act=xdel>Delete</button></div>`;
+ $('#view').innerHTML=`<div class=wrap>${b}</div>`;updComputed()}
 const catOf=(c,D,lg)=>lg.cat||(D.t==='run'?'run':isTest(c)?'test':'steady');
 function condBody(c,D,lg){const cat=catOf(c,D,lg),g=lg.gym||S.gym;
  let h=`<div class=btns><div class=seg role=group aria-label="Conditioning type">${[['run','Run intervals'],['mixed','Mixed'],['steady','Steady']].map(([v,l])=>`<button data-act=cat data-v=${v} class="${cat===v||(cat==='test'&&v==='run')?'on':''}">${l}</button>`).join('')}</div><div class=seg role=group aria-label=Gym>${['LA','NC'].map(x=>`<button data-act=gym data-v=${x} class="${g===x?'on':''}">${x}</button>`).join('')}</div></div>`;
@@ -454,7 +468,7 @@ function blockPhases(B){const ph=[],ts=x=>parseT(x)||0,n=num(B.rounds)||(B.type=
   else{const st=(B.mov||[]).filter(m=>num(m.sec));if(st.length)st.forEach(m=>ph.push({l:`${lab} · ${m.k==='rest'?'Rest':m.n}`,s:num(m.sec)}));else ph.push({l:lab+' · work',s:ts(tgtFor(B.work,i))||60})}
   const r=ts(tgtFor(B.rest,i));if(r&&i<n-1)ph.push({l:'Rest',s:r})}
  return ph}
-function runMi(l){const D=dayOf(l.d)||{};let mi=0;if(D.t!=='run'&&D.t!=='long')return 0;const cat=catOf(l.c,D,l);
+function runMi(l){const D=l.x?XD:(dayOf(l.d)||{});let mi=0;if(D.t!=='run'&&D.t!=='long')return 0;const cat=catOf(l.c,D,l);
  if(cat==='run'||cat==='test'){const sp=cat==='test'?TT:runSpec(l.c);((l.run&&l.run.v)||[]).forEach(x=>{if(x==null||x==='')return;mi+=sp.t==='4x4'?(num(x)||0):(MI[sp.t]||0)})}
  else if(cat==='steady'){const o=l.long||{};if(!o.mod||o.mod==='Run')mi+=num(o.dist)||0}
  else if(cat==='mixed'&&l.mixT)l.mixT.blocks.forEach((B,bi)=>{const mx=(l.mix||[])[bi]||{},per=(B.mov||[]).filter(m=>m.k==='run').reduce((a,m)=>a+(num(m.dist)||0),0)/1609.34;if(!per)return;if(B.type==='amrap')mi+=per*(num(mx.rounds)||0);else(mx.r||[]).forEach(row=>{if(row&&Object.values(row).some(v=>v!==''&&v!=null))mi+=per})});
@@ -491,11 +505,14 @@ function renderEditor(){const ti=(S.tpls||[]).findIndex(x=>x.id===editT);if(ti<0
 /* render + events */
 function render(){ensC();document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));if(view==='today')renderSession();else if(view==='plan')renderPlan();else if(view==='lifts')renderLifts();else if(view==='cardio')renderCardio();else renderSetup()}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;unlockAudio();
- const lgC=()=>getLog(cur.c,cur.d,true),sv=()=>save(K(cur.c,cur.d));
+ const lgC=()=>curLog(true),sv=()=>save(curK());
  switch(a){
  case'tab':view=b.dataset.v;render();scrollTo(0,0);break;
- case'prev':{let{c,d}=cur;if(--d<1){d=8;c--}if(c>=1){cur={c,d};render()}break}
- case'next':{let{c,d}=cur;if(++d>8){d=1;c++}if(c<=S.cycles){cur={c,d};render()}break}
+ case'easy':{const id='x-'+Date.now().toString(36);LOG[id]={x:1,c:cur.c,d:0,cat:'steady',items:{}};save(id);cur={x:id};render();scrollTo(0,0);break}
+ case'openx':cur={x:b.dataset.v};view='today';render();scrollTo(0,0);break;
+ case'xdel':if(b.dataset.sure){delete LOG[cur.x];saveLocal();cur=nextUp();render();toast('Easy day removed')}else{b.dataset.sure=1;b.textContent='Tap again to delete'}break;
+ case'prev':if(cur.x){cur=nextUp();render();break}{let{c,d}=cur;if(--d<1){d=8;c--}if(c>=1){cur={c,d};render()}break}
+ case'next':if(cur.x){cur=nextUp();render();break}{let{c,d}=cur;if(++d>8){d=1;c++}if(c<=S.cycles){cur={c,d};render()}break}
  case'gonext':cur=nextUp();render();break;
  case'open':cur={c:+b.dataset.c,d:+b.dataset.d};view='today';render();scrollTo(0,0);break;
  case'finish':{const l=lgC();l.st='done';l.date=l.date||today();sv();toast('Session logged');cur=nextUp();render();scrollTo(0,0);break}
@@ -512,7 +529,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  case'cat':{const l=lgC();l.cat=b.dataset.v;sv();render();break}
  case'gym':{const l=lgC();l.gym=b.dataset.v;S.gym=b.dataset.v;sv();save('settings');render();break}
  case'sev':{const l=lgC();setPath(l,'cond.sev',+b.dataset.v);sv();render();break}
- case'btimer':{const l=LOG[K(cur.c,cur.d)];const B=l&&l.mixT&&l.mixT.blocks[+b.dataset.b];if(B)startTimer(blockPhases(B));break}
+ case'btimer':{const l=LOG[curK()];const B=l&&l.mixT&&l.mixT.blocks[+b.dataset.b];if(B)startTimer(blockPhases(B));break}
  case'addround':{const l=lgC();setPath(l,`mix.${b.dataset.b}.cnt`,+b.dataset.n+1);sv();render();break}
  case'tnext':if(T){T.skip=true;tick()}break;
  case'tnew':{const id='u'+Date.now().toString(36);(S.tpls=S.tpls||[]).push({id,name:'New session',note:'',blocks:[{type:'int',rounds:'5',work:'3:00',rest:'1:00',mov:[Mv('Cals','machine','max','cals')]}]});editT=id;save('settings');render();scrollTo(0,0);break}
@@ -546,12 +563,12 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
  case'copy':navigator.clipboard.writeText(payload()).then(()=>toast('Backup copied'),()=>toast('Copy blocked'));break;
  }});
 document.addEventListener('input',ev=>{const t=ev.target;
- if(t.dataset.s&&cur){const l=getLog(cur.c,cur.d,true);setPath(l,t.dataset.s,t.type==='checkbox'?t.checked:t.value);save(K(cur.c,cur.d));if(t.dataset.s==='cond.back'||/\.skip$/.test(t.dataset.s))render();else updComputed();return}
+ if(t.dataset.s&&cur){const l=curLog(true);setPath(l,t.dataset.s,t.type==='checkbox'?t.checked:t.value);save(curK());if(t.dataset.s==='cond.back'||/\.skip$/.test(t.dataset.s))render();else updComputed();return}
  if(t.dataset.k&&t.tagName!=='SELECT'){if(t.dataset.k==='cycles'){const v=parseInt(t.value);if(!(v>=1&&v<=30))return;S.cycles=v}else setPath(S,t.dataset.k,t.value);save('settings');return}
  if(t.id==='cw'||t.id==='cr')calcUpd()});
 document.addEventListener('change',ev=>{const t=ev.target;
  if(t.tagName==='SELECT'&&t.dataset.k){setPath(S,t.dataset.k,t.value);save('settings');render();return}
- if(t.id==='mixpick'&&cur){const l=getLog(cur.c,cur.d,true),tp=(S.tpls||[]).find(x=>x.id===t.value);if(tp){l.mixT=Object.assign(clone(tp),{src:tp.id});l.mix=[];l.mx={}}else{delete l.mixT;delete l.mix}save(K(cur.c,cur.d));render();return}
+ if(t.id==='mixpick'&&cur){const l=curLog(true),tp=(S.tpls||[]).find(x=>x.id===t.value);if(tp){l.mixT=Object.assign(clone(tp),{src:tp.id});l.mix=[];l.mx={}}else{delete l.mixT;delete l.mix}save(curK());render();return}
  if(t.dataset.k==='cycles'){renderSetup();return}
  if(t.id==='imp')importFile(t.files[0])});
 document.addEventListener('toggle',ev=>{const t=ev.target;if(t.classList&&t.classList.contains('day')){const di=+t.dataset.di;t.open?openDays.add(di):openDays.delete(di)}},true);
